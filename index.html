@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crisp HA Labeller</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="niimbluelib.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Fira+Code&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; padding: 20px; }
+        .console { font-family: 'Fira Code', monospace; font-size: 11px; background: #0f172a; color: #38bdf8; padding: 15px; border-radius: 12px; height: 160px; overflow-y: auto; border: 1px solid #1e293b; line-height: 1.5; }
+
+        canvas {
+            image-rendering: pixelated; /* Sharp preview */
+            border: 1px solid #cbd5e1;
+            background: white;
+            width: 300px; /* UI Scaling */
+            height: 120px;
+            border-radius: 4px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        .log-time { color: #64748b; margin-right: 8px; }
+        .log-error { color: #f87171; font-weight: bold; }
+        .log-success { color: #4ade80; }
+    </style>
+</head>
+<body>
+    <div class="max-w-2xl mx-auto bg-white p-8 rounded-3xl shadow-2xl border border-slate-200">
+        <header class="flex justify-between items-center mb-6">
+            <div>
+                <h1 class="text-2xl font-black text-slate-800 tracking-tight text-blue-600">Niimbot HA</h1>
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest text-slate-400">30x12mm • 1:1 Pixel Mapping</p>
+            </div>
+            <div id="connBadge" class="px-3 py-1 rounded-full bg-slate-100 text-[10px] font-bold text-slate-500 uppercase">Disconnected</div>
+        </header>
+
+        <div class="space-y-4">
+            <textarea id="inputArea" rows="5" class="w-full p-4 border border-slate-200 rounded-2xl font-mono text-sm focus:ring-4 focus:ring-blue-100 outline-none transition-all resize-none"
+                placeholder="Paste Home Assistant device info here..."></textarea>
+
+            <div class="flex gap-2">
+                <button id="btnPrint" class="flex-[3] bg-blue-600 text-white py-4 rounded-2xl font-bold hover:bg-blue-700 transition-all shadow-lg active:scale-[0.98]">
+                    PRINT LABELS
+                </button>
+                <button id="btnClear" class="flex-1 bg-slate-100 text-slate-500 py-4 rounded-2xl font-bold hover:bg-slate-200 transition-all active:scale-[0.98]">
+                    CLEAR
+                </button>
+            </div>
+        </div>
+
+        <div class="mt-8">
+            <h2 class="text-[10px] font-black text-slate-400 uppercase mb-3 tracking-widest text-center text-blue-500">Exact Bitmask Preview</h2>
+            <div id="previews" class="flex flex-wrap gap-4 justify-center"></div>
+        </div>
+
+        <div class="mt-8">
+            <h2 class="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest text-left">System Feedback</h2>
+            <div id="console" class="console">> System ready.</div>
+        </div>
+    </div>
+
+    <script>
+        let client = null;
+        const HA_LOGO_PATH = "M12,2L1,11H3V21H21V11H23L12,2M12,4.5L19,10.8V19H5V10.8L12,4.5M12,13.5A1.5,1.5 0 0,0 10.5,15A1.5,1.5 0 0,0 12,16.5A1.5,1.5 0 0,0 13.5,15A1.5,1.5 0 0,0 12,13.5M7.5,12A1.5,1.5 0 0,0 6,13.5A1.5,1.5 0 0,0 7.5,15A1.5,1.5 0 0,0 9,13.5A1.5,1.5 0 0,0 7.5,12M16.5,12A1.5,1.5 0 0,0 15,13.5A1.5,1.5 0 0,0 16.5,15A1.5,1.5 0 0,0 18,13.5A1.5,1.5 0 0,0 16.5,12Z";
+
+        const inputArea = document.getElementById('inputArea');
+        const previews = document.getElementById('previews');
+        const btnPrint = document.getElementById('btnPrint');
+        const btnClear = document.getElementById('btnClear');
+        const term = document.getElementById('console');
+        const badge = document.getElementById('connBadge');
+
+        function log(msg, style = '') {
+            const div = document.createElement('div');
+            const time = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const timeSpan = document.createElement('span');
+            timeSpan.className = 'log-time';
+            timeSpan.textContent = time;
+            const messageSpan = document.createElement('span');
+            messageSpan.className = style;
+            messageSpan.textContent = `> ${msg}`;
+            div.append(timeSpan, document.createTextNode(' '), messageSpan);
+            term.appendChild(div);
+            term.scrollTop = term.scrollHeight;
+        }
+
+        function parseInput(text) {
+            const normalized = text.replace(/\r\n?/g, '\n').trim();
+            if (!normalized) return [];
+
+            const macRegex = /\b(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b/i;
+            return normalized.split(/\n\s*\n/).map(block => {
+                const lines = block.split('\n').map(line => line.trim()).filter(Boolean);
+                const macMatch = block.match(macRegex);
+                const infoIndex = lines.findIndex(line => /Apparaat-info/i.test(line));
+
+                let name;
+                if (infoIndex !== -1) {
+                    name = lines[infoIndex + 1] || '';
+                } else {
+                    name = lines.find(line =>
+                        !macRegex.test(line) && !/^(?:MAC|Firmware)\s*:/i.test(line)
+                    ) || '';
+                }
+
+                return { name, mac: macMatch ? macMatch[0].toUpperCase().replace(/-/g, ':') : '' };
+            }).filter(item => item.name || item.mac);
+        }
+
+        function drawLabel(canvas, name, mac) {
+            canvas.width = 240;
+            canvas.height = 96;
+
+            const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+            ctx.imageSmoothingEnabled = false;
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Small Home Assistant mark; keep it inside the 30x12 mm label.
+            ctx.save();
+            ctx.translate(4, 35);
+            ctx.scale(1.15, 1.15);
+            ctx.fillStyle = '#000';
+            ctx.fill(new Path2D(HA_LOGO_PATH));
+            ctx.restore();
+
+            const textX = 38;
+            const maxTextWidth = 194;
+            ctx.fillStyle = '#000';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            let nameSize = 18;
+            ctx.font = `bold ${nameSize}px Arial, sans-serif`;
+            while (nameSize > 10 && ctx.measureText(name).width > maxTextWidth) {
+                nameSize -= 1;
+                ctx.font = `bold ${nameSize}px Arial, sans-serif`;
+            }
+            ctx.fillText(name, textX, 35, maxTextWidth);
+
+            let macSize = 15;
+            ctx.font = `${macSize}px 'Fira Code', monospace`;
+            while (macSize > 9 && ctx.measureText(mac).width > maxTextWidth) {
+                macSize -= 1;
+                ctx.font = `${macSize}px 'Fira Code', monospace`;
+            }
+            ctx.fillText(mac, textX, 66, maxTextWidth);
+
+            // Binary threshold keeps the thermal print sharp.
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pixels = imageData.data;
+            for (let i = 0; i < pixels.length; i += 4) {
+                const brightness = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+                const color = brightness < 220 ? 0 : 255;
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = color;
+            }
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        function updatePreviews() {
+            const data = parseInput(inputArea.value);
+            previews.innerHTML = '';
+            data.forEach(item => {
+                const c = document.createElement('canvas');
+                drawLabel(c, item.name, item.mac);
+                previews.appendChild(c);
+            });
+        }
+
+        btnPrint.addEventListener('click', async () => {
+            const labels = parseInput(inputArea.value);
+            if (labels.length === 0) return log("No input data.", "log-error");
+
+            try {
+                if (!client) {
+                    client = new niimbluelib.NiimbotBluetoothClient();
+                }
+
+                if (!client.isConnected()) {
+                    log("Requesting printer...");
+                    await client.connect();
+                    log("Connected!", "log-success");
+                    badge.innerText = "Connected";
+                    badge.className = "px-3 py-1 rounded-full bg-green-100 text-[10px] font-bold text-green-600 uppercase";
+                }
+
+                log(`Batch starting: ${labels.length} label(s)...`);
+
+                const taskType = client.getPrintTaskType() || "D110";
+
+                const task = client.abstraction.newPrintTask(taskType, {
+                    labelType: niimbluelib.LabelType.WithGaps,
+                    density: 3, // D110 is more stable at 3. Crispness comes from the threshold filter above.
+                    totalPages: labels.length
+                });
+
+                await task.printInit();
+
+                for (let i = 0; i < labels.length; i++) {
+                    const item = labels[i];
+                    log(`Processing ${i+1}/${labels.length}: ${item.name}`);
+
+                    const canvas = document.createElement('canvas');
+                    drawLabel(canvas, item.name, item.mac);
+
+                    const encodedData = niimbluelib.ImageEncoder.encodeCanvas(canvas, "left");
+                    await task.printPage(encodedData, 1);
+
+                    if (i < labels.length - 1) {
+                        await new Promise(r => setTimeout(r, 1500));
+                    }
+                }
+
+                await task.printEnd();
+                log("Batch finished successfully.", "log-success");
+
+            } catch (err) {
+                log(`Error: ${err.message}`, "log-error");
+            }
+        });
+
+        btnClear.addEventListener('click', () => {
+            inputArea.value = '';
+            updatePreviews();
+            inputArea.focus();
+            log("Input cleared.");
+        });
+
+        inputArea.addEventListener('input', updatePreviews);
+        updatePreviews();
+    </script>
+</body>
+</html>
