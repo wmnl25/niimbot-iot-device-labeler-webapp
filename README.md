@@ -54,7 +54,7 @@ The browser asks for device access when printing; the page does not need a print
 
 The page loads Tailwind CSS from its CDN and fonts from Google Fonts, so opening it contacts those providers. The printer library is bundled locally as `niimbluelib.js`. License texts for NiimBlue, Capacitor, and crc-32 are included in `THIRD_PARTY_NOTICES.md`.
 
-No project-wide license has been selected for this app. Public visibility alone does not grant others permission to reuse the original project code; add a project license if you want to grant that permission.
+The original project code is licensed under the MIT License; see [`LICENSE`](LICENSE). Third-party components retain their respective licenses listed in `THIRD_PARTY_NOTICES.md`.
 
 ## Security and privacy
 
