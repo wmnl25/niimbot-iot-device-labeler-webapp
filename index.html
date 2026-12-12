@@ -37,7 +37,7 @@
 
         <div class="space-y-4">
             <textarea id="inputArea" rows="5" class="w-full p-4 border border-slate-200 rounded-2xl font-mono text-sm focus:ring-4 focus:ring-blue-100 outline-none transition-all resize-none"
-                placeholder="Paste Home Assistant device info here..."></textarea>
+                placeholder="device name 1&#10;11:22:33:44:55:66&#10;device name 2&#10;11:22:33:44:55:67"></textarea>
 
             <div class="flex gap-2">
                 <button id="btnPrint" class="flex-[3] bg-blue-600 text-white py-4 rounded-2xl font-bold hover:bg-blue-700 transition-all shadow-lg active:scale-[0.98]">
@@ -90,22 +90,51 @@
             if (!normalized) return [];
 
             const macRegex = /\b(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2}\b/i;
-            return normalized.split(/\n\s*\n/).map(block => {
+            const labels = [];
+
+            normalized.split(/\n\s*\n/).forEach(block => {
                 const lines = block.split('\n').map(line => line.trim()).filter(Boolean);
-                const macMatch = block.match(macRegex);
                 const infoIndex = lines.findIndex(line => /Apparaat-info/i.test(line));
 
-                let name;
                 if (infoIndex !== -1) {
-                    name = lines[infoIndex + 1] || '';
-                } else {
-                    name = lines.find(line =>
-                        !macRegex.test(line) && !/^(?:MAC|Firmware)\s*:/i.test(line)
-                    ) || '';
+                    const macMatch = block.match(macRegex);
+                    const name = lines[infoIndex + 1] || '';
+                    if (name || macMatch) {
+                        labels.push({
+                            name,
+                            mac: macMatch ? macMatch[0].toUpperCase().replace(/-/g, ':') : ''
+                        });
+                    }
+                    return;
                 }
 
-                return { name, mac: macMatch ? macMatch[0].toUpperCase().replace(/-/g, ':') : '' };
-            }).filter(item => item.name || item.mac);
+                for (let i = 0; i < lines.length;) {
+                    const name = lines[i];
+                    const macMatch = (lines[i + 1] || '').match(macRegex);
+
+                    if (macMatch) {
+                        labels.push({
+                            name,
+                            mac: macMatch[0].toUpperCase().replace(/-/g, ':')
+                        });
+                        i += 2;
+                    } else {
+                        const inlineMac = name.match(macRegex);
+                        const cleanName = inlineMac
+                            ? name.replace(macRegex, '').replace(/^MAC\s*:?\s*/i, '').trim()
+                            : name;
+                        if (cleanName && !/^(?:MAC|Firmware)\s*:/i.test(cleanName)) {
+                            labels.push({
+                                name: cleanName,
+                                mac: inlineMac ? inlineMac[0].toUpperCase().replace(/-/g, ':') : ''
+                            });
+                        }
+                        i += 1;
+                    }
+                }
+            });
+
+            return labels;
         }
 
         function drawLabel(canvas, name, mac) {

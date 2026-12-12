@@ -39,11 +39,13 @@ The page opens at `http://localhost:5050`. If it does not open automatically, vi
 2. Paste device information into the input box. A simple entry can use this format:
 
    ```text
-   Living Room Shade
-   MAC: AA:BB:CC:DD:EE:FF
+   device name 1
+   11:22:33:44:55:66
+   device name 2
+   11:22:33:44:55:67
    ```
 
-3. Separate multiple labels with a blank line.
+3. Enter each device as two lines: its name followed by its MAC address. Blank lines between device entries are optional.
 4. Check the preview, select **Print Labels**, and choose the D110 printer in the browser's Bluetooth prompt.
 
 The browser asks for device access when printing; the page does not need a printer account or cloud credentials.
