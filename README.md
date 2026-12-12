@@ -6,7 +6,6 @@ A small browser-based tool for creating and printing Home Assistant device label
 
 ![Niimbot HA labeler screenshot](screenshot.png)
 
-> **Privacy note:** The screenshot is an example from a real device and visibly includes its device name and Bluetooth MAC address. Replace it with a redacted screenshot before publishing if you do not want that identifier to be public.
 
 ## Features
 
